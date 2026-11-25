@@ -933,8 +933,9 @@ a.ed-btn { text-decoration: none; }  /* the update block's "What's new" link is 
   --r-overlay-element-fg-color: 0, 0, 0;
 }
 .bento-present-overlay .reveal .slides section { padding: 0; }
-/* darichat's viewer toolbar shows the page, so Reveal's number would repeat it */
-html[data-darislides-mode='view'] .bento-present-overlay .reveal .slide-number { display: none; }
+/* darichat's viewer toolbar shows the page, so Reveal's number would repeat it.
+   Reveal writes display:block inline on the element, so the rule needs !important. */
+html[data-darislides-mode='view'] .bento-present-overlay .reveal .slide-number { display: none !important; }
 /* darichat AI edit: the element a click would pick */
 .darislides-picking .bento-present-overlay .bento-el { cursor: crosshair; }
 .darislides-pick {
