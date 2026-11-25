@@ -1171,7 +1171,11 @@ export function startPresentation(
   // is only ever entered deliberately, via the small present button.)
   let wentFullscreen = false
   const onFsChange = () => {
-    if (document.fullscreenElement === overlay) wentFullscreen = true
+    const fs_element = document.fullscreenElement
+    if (fs_element === overlay) wentFullscreen = true
+    // a clip on the slide was maximized (its own fullscreen button) — the show
+    // is still on underneath; leaving it returns to the overlay.
+    else if (fs_element && overlay.contains(fs_element)) return
     else if (wentFullscreen && !exited && !openingSpeaker) exit()
   }
   document.addEventListener('fullscreenchange', onFsChange)
