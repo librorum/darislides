@@ -1,6 +1,7 @@
 {
   "manifest_url": "https://slides.darichat.com/releases/slides/manifest.json",
   "sync_host": "wss://sync-slides.darichat.com",
+  "embed_frame_url": "https://darichat.com/api/embed_frame",
   "parent_origins": [
     "https://darichat.com",
     "https://www.darichat.com",

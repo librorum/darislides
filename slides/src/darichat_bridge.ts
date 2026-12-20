@@ -6,8 +6,9 @@ import { rasterizeSlide } from './editor/exportimages'
 import { buildPrintBox } from './editor/printbox'
 import { exportableSlides } from './exportimages'
 import { injectFonts } from './fonts'
+import { setEmbedWrap } from './render'
 
-declare const __DARISLIDES_CONFIG__: { parent_origins: string[] }
+declare const __DARISLIDES_CONFIG__: { parent_origins: string[], embed_frame_url?: string }
 
 export function darichatHostOrigin(): string | null {
   if (window.parent === window) return null
@@ -16,6 +17,13 @@ export function darichatHostOrigin(): string | null {
     const parent_origin = new URL(document.referrer || window.origin).origin
     return __DARISLIDES_CONFIG__.parent_origins.includes(parent_origin) ? parent_origin : null
   } catch { return null }
+}
+
+// 다리챗 안에서는 웹 임베드(유튜브 등)를 다리챗 서버의 https 감싸개 안에서 띄운다.
+// 앱 화면(app://·capacitor) 출처로는 유튜브가 Referer 없음 오류 153 을 낸다. 편집기·보기 셸 모두 이 모듈을 읽으므로 여기서 한 번 건다
+if (darichatHostOrigin() != null && __DARISLIDES_CONFIG__.embed_frame_url) {
+  const frame_url = __DARISLIDES_CONFIG__.embed_frame_url
+  setEmbedWrap((url) => `${frame_url}?url=${encodeURIComponent(url)}`)
 }
 
 // 다리챗 슬라이드 목록 미리보기 — 첫 장을 가로 480px JPEG 로 그려 부모에 돌려준다

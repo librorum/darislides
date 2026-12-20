@@ -255,6 +255,10 @@ try {
   check('and the sandbox lacks allow-same-origin', sandbox !== null && !/allow-same-origin/.test(sandbox)
     && !/allow-top-navigation/.test(sandbox))
   check('the view is still present under the frame', !!live.querySelector('svg rect#pic'))
+  const video = draw({ url: 'https://www.youtube.com/embed/x' }, { liveMedia: true }).querySelector('iframe')
+  check('a frame from another origin keeps its own origin and sends an origin-only referrer (video players need both)',
+    /allow-same-origin/.test(video?.getAttribute('sandbox') ?? '') && !/allow-top-navigation/.test(video?.getAttribute('sandbox') ?? '')
+    && video?.referrerPolicy === 'strict-origin-when-cross-origin')
 
   // 3. the frame fails: the handler removes it and the view shows
   frame?.dispatchEvent(new Event('error'))

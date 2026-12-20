@@ -173,21 +173,39 @@ export function liveFrameAllowed(el: EmbedElement): boolean {
 }
 
 /**
- * The live frame. Sandboxed with NO `allow-same-origin` and no top
- * navigation: every deck is untrusted input, and a page of someone else's
- * choosing gets a screen, never this document. `error` swaps back to the
- * view underneath; the view is never removed, so a frame that fails to paint
- * still leaves a picture.
+ * Host hook: a host page (darichat) may route live frames through its own
+ * https wrapper. Video sites (YouTube: error 153) refuse a player with no
+ * Referer, and app shells (app://, capacitor) cannot send a web one.
+ */
+let embedWrap: ((url: string) => string) | null = null
+export function setEmbedWrap(wrap: ((url: string) => string) | null): void { embedWrap = wrap }
+
+/**
+ * The live frame. Sandboxed with no top navigation: every deck is untrusted
+ * input, and a page of someone else's choosing gets a screen, never this
+ * document. A frame from ANOTHER origin keeps its own origin
+ * (`allow-same-origin` — video players need their storage and scripts) and
+ * gets the origin-only Referer they demand; a same-origin frame never does,
+ * since scripts + same-origin would lift the sandbox off this document.
+ * `error` swaps back to the view underneath; the view is never removed, so a
+ * frame that fails to paint still leaves a picture.
  */
 function liveFrame(el: EmbedElement, opts: RenderOpts): HTMLIFrameElement {
   const frame = document.createElement('iframe')
-  frame.setAttribute('sandbox', 'allow-scripts allow-forms')
-  frame.referrerPolicy = 'no-referrer'
-  frame.title = el.url ?? ''
+  const url = el.url!.trim()
+  const src = embedWrap ? embedWrap(url) : url
+  let cross_origin = false
+  try { cross_origin = new URL(src).origin !== window.origin } catch { /* not a URL: stays locked */ }
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-presentation allow-popups allow-popups-to-escape-sandbox'
+    + (cross_origin ? ' allow-same-origin' : ''))
+  frame.referrerPolicy = 'strict-origin-when-cross-origin'
+  frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
+  frame.allowFullscreen = true
+  frame.title = url
   frame.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:transparent'
     + (opts.liveMedia ? '' : ';pointer-events:none') // inert on the canvas, same reason as media
   frame.addEventListener('error', () => frame.remove(), { once: true })
-  frame.src = el.url!.trim()
+  frame.src = src
   return frame
 }
 
