@@ -603,6 +603,7 @@ export function startPresentation(
 
   const setLaserEnabled = (on: boolean, feedback = true) => {
     if (laserEnabled === on) return
+    if (on) setPenOn(false)
     if (on) buildLaser()
     laserEnabled = on
     overlay.classList.toggle('laser-enabled', on)
@@ -611,6 +612,222 @@ export function startPresentation(
     updateSpeakerControls()
   }
   const toggleLaser = () => setLaserEnabled(!laserEnabled)
+
+  // ——— 펜(발표 중 그리기) — 장마다 따로 남고 발표를 마치면 사라진다. 문서에는 쓰지 않는다 ———
+  // 잉크는 각 장의 .bento-slide 안 svg(viewBox = 슬라이드 크기)에 그려 Reveal 배율·전환을 그대로 따른다.
+  type PenTool = 'pen' | 'highlighter' | 'chalk' | 'eraser'
+  type DrawTool = Exclude<PenTool, 'eraser'>
+  const svg_ns = 'http://www.w3.org/2000/svg'
+  const pen_styles: Record<DrawTool, { width: number, opacity: number }> = {
+    pen: { width: 8, opacity: 0.8 },
+    highlighter: { width: 34, opacity: 0.35 },
+    chalk: { width: 11, opacity: 0.92 },
+  }
+  const pen_palette: [string, string][] = [
+    ['#e53935', 'Red ink'], ['#fdd835', 'Yellow ink'], ['#1e88e5', 'Blue ink'],
+    ['#ffffff', 'White ink'], ['#212121', 'Black ink'],
+  ]
+  const pen_colors: Record<DrawTool, string> = { pen: '#e53935', highlighter: '#fdd835', chalk: '#ffffff' }
+  const eraser_radius = 14
+  const stroke_points = new WeakMap<SVGPathElement, number[]>()
+  let pen_on = false
+  let pen_tool: PenTool = 'pen'
+  let draw_tool: DrawTool = 'pen'
+  let pen_path: SVGPathElement | null = null
+  let pen_erasing = false
+
+  const pen_bar = document.createElement('div')
+  pen_bar.className = 'bento-pen-bar'
+  const penButton = (key: string, icon: string, label: string) =>
+    `<button type="button" data-pen="${key}" title="${label}" aria-label="${label}">${icon}</button>`
+  pen_bar.innerHTML =
+    penButton('toggle', ICONS.pen, t('Draw on slide (D)')) +
+    `<div class="bento-pen-tools">` +
+      penButton('pen', ICONS.pen, t('Pen')) +
+      penButton('highlighter', ICONS.highlighter, t('Highlighter')) +
+      penButton('chalk', ICONS.chalk, t('Chalk')) +
+      penButton('eraser', ICONS.eraser, t('Eraser')) +
+      `<span class="bento-pen-sep"></span>` +
+      pen_palette.map(([color, label]) =>
+        `<button type="button" class="bento-pen-color" data-color="${color}" style="--pen-color:${color}" title="${t(label)}" aria-label="${t(label)}"></button>`).join('') +
+      `<span class="bento-pen-sep"></span>` +
+      penButton('clear', ICONS.trash, t('Clear drawing (C)')) +
+      penButton('close', ICONS.close, t('Close drawing tools')) +
+    `</div>`
+  overlay.insertBefore(pen_bar, blackout)
+  // 분필 결: 거친 테두리 + 듬성듬성 빠진 가루. 영역은 슬라이드 좌표(userSpaceOnUse) — 기본 영역은 가로 직선에서 높이 0 이 돼 선이 사라진다
+  const chalk_defs = document.createElementNS(svg_ns, 'svg')
+  chalk_defs.classList.add('bento-ink-defs')
+  chalk_defs.innerHTML =
+    `<filter id="bento-ink-chalk" filterUnits="userSpaceOnUse" x="-100" y="-100" width="${doc.size.width + 200}" height="${doc.size.height + 200}">` +
+      `<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="noise"/>` +
+      `<feDisplacementMap in="SourceGraphic" in2="noise" scale="4" xChannelSelector="R" yChannelSelector="G" result="rough"/>` +
+      `<feColorMatrix in="noise" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3 0 0 0 -0.75" result="grain"/>` +
+      `<feComposite in="rough" in2="grain" operator="in"/>` +
+    `</filter>`
+  overlay.insertBefore(chalk_defs, blackout)
+
+  const updatePenBar = () => {
+    overlay.classList.toggle('pen-on', pen_on)
+    overlay.classList.toggle('pen-erasing', pen_on && pen_tool === 'eraser')
+    pen_bar.querySelectorAll<HTMLButtonElement>('.bento-pen-tools [data-pen]').forEach((button) => {
+      if (button.dataset.pen === 'clear' || button.dataset.pen === 'close') return
+      button.setAttribute('aria-pressed', String(button.dataset.pen === pen_tool))
+    })
+    pen_bar.querySelectorAll<HTMLButtonElement>('.bento-pen-color').forEach((button) => {
+      button.setAttribute('aria-pressed', String(pen_tool !== 'eraser' && button.dataset.color === pen_colors[draw_tool]))
+    })
+  }
+  const setPenOn = (on: boolean) => {
+    if (pen_on === on) return
+    if (on) setLaserEnabled(false, false)
+    pen_on = on
+    pen_path = null
+    pen_erasing = false
+    updatePenBar()
+  }
+  const setPenTool = (tool: PenTool) => {
+    pen_tool = tool
+    if (tool !== 'eraser') draw_tool = tool
+    setPenOn(true)
+    updatePenBar()
+  }
+  const currentSurface = () =>
+    (deck.getCurrentSlide() as HTMLElement | null)?.querySelector<HTMLElement>('.bento-slide') ?? null
+  const inkOf = (surface: HTMLElement) => {
+    const found = surface.querySelector<SVGSVGElement>(':scope > .bento-ink')
+    if (found) return found
+    const ink = document.createElementNS(svg_ns, 'svg')
+    ink.classList.add('bento-ink')
+    ink.setAttribute('viewBox', `0 0 ${doc.size.width} ${doc.size.height}`)
+    surface.appendChild(ink)
+    return ink
+  }
+  const clearDrawing = () => {
+    currentSurface()?.querySelector(':scope > .bento-ink')?.replaceChildren()
+  }
+  /** 점들을 중점 2차 곡선으로 이은 경로. 점 하나면 둥근 점 */
+  const strokePath = (points: number[]) => {
+    const n = points.length
+    let d = `M${points[0].toFixed(1)} ${points[1].toFixed(1)}`
+    if (n === 2) return `${d}l0.01 0`
+    for (let i = 2; i < n - 2; i += 2) {
+      const mx = (points[i] + points[i + 2]) / 2
+      const my = (points[i + 1] + points[i + 3]) / 2
+      d += `Q${points[i].toFixed(1)} ${points[i + 1].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`
+    }
+    return `${d}L${points[n - 2].toFixed(1)} ${points[n - 1].toFixed(1)}`
+  }
+  const nearStroke = (points: number[], x: number, y: number, r: number) => {
+    for (let i = 0; i < points.length; i += 2) {
+      const ax = points[i]
+      const ay = points[i + 1]
+      const dx = (points[i + 2] ?? ax) - ax
+      const dy = (points[i + 3] ?? ay) - ay
+      const len = dx * dx + dy * dy
+      const k = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0
+      if (Math.hypot(ax + k * dx - x, ay + k * dy - y) <= r) return true
+    }
+    return false
+  }
+  const eraseAt = (surface: HTMLElement, x: number, y: number) => {
+    surface.querySelectorAll<SVGPathElement>(':scope > .bento-ink > path').forEach((path) => {
+      const points = stroke_points.get(path)
+      const width = Number(path.getAttribute('stroke-width')) || 0
+      if (points && nearStroke(points, x, y, eraser_radius + width / 2)) path.remove()
+    })
+  }
+  const slidePoint = (surface: HTMLElement, client_x: number, client_y: number) => {
+    const rect = surface.getBoundingClientRect()
+    return [(client_x - rect.left) / rect.width * doc.size.width, (client_y - rect.top) / rect.height * doc.size.height]
+  }
+  const addPenPoint = (surface: HTMLElement, ev: PointerEvent) => {
+    if (!pen_path) return
+    const points = stroke_points.get(pen_path)!
+    for (const e of ev.getCoalescedEvents?.() ?? [ev]) {
+      const [x, y] = slidePoint(surface, e.clientX, e.clientY)
+      const n = points.length
+      if (Math.hypot(x - points[n - 2], y - points[n - 1]) < 1.5) continue
+      points.push(x, y)
+    }
+    pen_path.setAttribute('d', strokePath(points))
+  }
+
+  const onPenDown = (ev: PointerEvent) => {
+    if (!pen_on || !deckReady || blacked || !ev.isPrimary) return
+    if ((ev.target as HTMLElement).closest('.bento-pen-bar')) return
+    const surface = currentSurface()
+    if (!surface) return
+    const rect = surface.getBoundingClientRect()
+    if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    overlay.setPointerCapture?.(ev.pointerId)
+    const [x, y] = slidePoint(surface, ev.clientX, ev.clientY)
+    if (pen_tool === 'eraser') {
+      pen_erasing = true
+      eraseAt(surface, x, y)
+      return
+    }
+    const style = pen_styles[pen_tool]
+    const path = document.createElementNS(svg_ns, 'path')
+    path.setAttribute('stroke', pen_colors[pen_tool])
+    path.setAttribute('stroke-width', String(style.width))
+    path.setAttribute('stroke-opacity', String(style.opacity))
+    if (pen_tool === 'chalk') path.setAttribute('filter', 'url(#bento-ink-chalk)')
+    stroke_points.set(path, [x, y])
+    path.setAttribute('d', strokePath([x, y]))
+    inkOf(surface).appendChild(path)
+    pen_path = path
+  }
+  const onPenMove = (ev: PointerEvent) => {
+    if (!pen_path && !pen_erasing) return
+    const surface = currentSurface()
+    if (!surface) return
+    ev.preventDefault()
+    if (pen_path) return addPenPoint(surface, ev)
+    const [x, y] = slidePoint(surface, ev.clientX, ev.clientY)
+    eraseAt(surface, x, y)
+  }
+  const onPenUp = () => {
+    pen_path = null
+    pen_erasing = false
+  }
+  overlay.addEventListener('pointerdown', onPenDown, true)
+  overlay.addEventListener('pointermove', onPenMove, true)
+  overlay.addEventListener('pointerup', onPenUp, true)
+  overlay.addEventListener('pointercancel', onPenUp, true)
+  // 펜을 켠 동안 장 위 클릭은 링크·장 이동으로 가지 않는다
+  overlay.addEventListener('click', (ev) => {
+    if (!pen_on || (ev.target as HTMLElement).closest('.bento-pen-bar')) return
+    ev.preventDefault()
+    ev.stopPropagation()
+  }, true)
+  pen_bar.addEventListener('click', (ev) => {
+    const button = (ev.target as HTMLElement).closest<HTMLButtonElement>('button')
+    if (!button) return
+    const color = button.dataset.color
+    if (color) {
+      pen_colors[draw_tool] = color
+      return setPenTool(draw_tool)
+    }
+    const key = button.dataset.pen
+    if (key === 'toggle') return setPenOn(true)
+    if (key === 'close') return setPenOn(false)
+    if (key === 'clear') return clearDrawing()
+    if (key) setPenTool(key as PenTool)
+  })
+  // 펜을 안 쓰는 동안 버튼은 포인터가 멈추면 숨는다(청중 화면을 가리지 않게)
+  let pen_idle_timer = 0
+  const wakePenBar = () => {
+    overlay.classList.remove('pen-idle')
+    clearTimeout(pen_idle_timer)
+    pen_idle_timer = window.setTimeout(() => overlay.classList.add('pen-idle'), 2500)
+  }
+  overlay.addEventListener('pointermove', wakePenBar)
+  overlay.addEventListener('pointerdown', wakePenBar)
+  wakePenBar()
+  updatePenBar()
 
   overlay.addEventListener('pointermove', scheduleLaser, true)
   overlay.addEventListener('pointerdown', (ev: PointerEvent) => {
@@ -1234,7 +1451,20 @@ export function startPresentation(
       if (deck.isOverview()) return // let Reveal close its overview first
       ev.preventDefault()
       ev.stopPropagation()
+      if (pen_on) return setPenOn(false) // 펜을 먼저 끄고, 한 번 더 누르면 발표를 마친다
       exit()
+      return
+    }
+    if (ev.key === 'd' || ev.key === 'D') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      if (!ev.repeat) setPenOn(!pen_on)
+      return
+    }
+    if ((ev.key === 'c' || ev.key === 'C') && pen_on) {
+      ev.preventDefault()
+      ev.stopPropagation()
+      clearDrawing()
       return
     }
     if (ev.key === 's' || ev.key === 'S') {
@@ -1290,7 +1520,7 @@ export function startPresentation(
   }, { passive: true })
   overlay.addEventListener('touchend', (ev) => {
     const t0 = ev.changedTouches[0]
-    if (!t0) return
+    if (!t0 || pen_on) return // 펜으로 긋는 손짓은 장 넘김이 아니다
     const dx = t0.clientX - touchX
     const dy = t0.clientY - touchY
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.2) return // a tap or a scroll

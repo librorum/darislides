@@ -1003,6 +1003,81 @@ html[data-darislides-mode='view'] .bento-present-overlay .reveal .slide-number {
     top 0.045s linear,
     opacity 0.08s linear;
 }
+/* 펜: 잉크는 장마다 .bento-slide 안 svg. 펜을 켠 동안만 포인터를 받아 링크·영상 대신 긋는다 */
+.bento-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 50;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bento-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.bento-ink-defs { position: absolute; width: 0; height: 0; }
+.bento-present-overlay.pen-on .bento-ink {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+.bento-present-overlay.pen-on .bento-slide,
+.bento-present-overlay.pen-on .bento-slide * {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bento-present-overlay.pen-erasing .bento-ink {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Ccircle cx='14' cy='14' r='12' fill='%23fff' fill-opacity='.35' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E") 14 14, cell;
+}
+.bento-pen-bar {
+  position: absolute;
+  left: 14px;
+  bottom: 18px;
+  z-index: 62;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgb(20 30 45 / 0.88);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 0.35);
+  transition: opacity 0.3s ease;
+}
+.bento-present-overlay.pen-idle:not(.pen-on) .bento-pen-bar { opacity: 0; pointer-events: none; }
+.bento-pen-bar button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  background: transparent;
+  cursor: pointer;
+}
+.bento-pen-bar button svg { width: 20px; height: 20px; }
+.bento-pen-bar button:hover { background: rgb(255 255 255 / 0.16); }
+.bento-pen-bar button[aria-pressed='true'] { color: #14202f; background: #fff; }
+.bento-pen-bar .bento-pen-color::after {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--pen-color);
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.7);
+}
+.bento-pen-bar .bento-pen-color[aria-pressed='true'] { background: rgb(255 255 255 / 0.28); }
+.bento-pen-sep { width: 1px; height: 22px; margin: 0 4px; background: rgb(255 255 255 / 0.3); }
+.bento-pen-tools { display: none; align-items: center; gap: 2px; }
+.bento-present-overlay.pen-on .bento-pen-tools { display: flex; }
+.bento-present-overlay.pen-on .bento-pen-bar [data-pen='toggle'] { display: none; }
+@media (max-width: 480px) {
+  .bento-pen-bar { left: 8px; bottom: 12px; }
+  .bento-pen-bar button { width: 30px; height: 30px; }
+  .bento-pen-bar button svg { width: 17px; height: 17px; }
+  .bento-pen-sep { margin: 0 2px; }
+}
 .bento-present-overlay.reduce-motion .bento-laser-trail { display: none; }
 .bento-present-overlay.reduce-motion .bento-laser-dot { transition: none; }
 /* Reduced motion (M / speaker toggle / OS prefers-reduced-motion): JS fx are
