@@ -959,4 +959,5 @@ export const de: Catalog = {
   "Blue ink": "Blau",
   "White ink": "Weiß",
   "Black ink": "Schwarz",
+  "Close slide list": "Folienliste schließen",
 }

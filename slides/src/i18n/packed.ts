@@ -965,4 +965,5 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Blue ink": ["青","蓝色","藍色","Azul","Bleu","Blau","Blu","Azul"],
   "White ink": ["白","白色","白色","Blanco","Blanc","Weiß","Bianco","Branco"],
   "Black ink": ["黒","黑色","黑色","Negro","Noir","Schwarz","Nero","Preto"],
+  "Close slide list": ["スライド一覧を閉じる","关闭幻灯片列表","關閉投影片列表","Cerrar lista de diapositivas","Fermer la liste des diapositives","Folienliste schließen","Chiudi elenco diapositive","Fechar lista de slides"],
 }

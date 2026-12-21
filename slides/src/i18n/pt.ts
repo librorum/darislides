@@ -957,4 +957,5 @@ export const pt: Catalog = {
   "Blue ink": "Azul",
   "White ink": "Branco",
   "Black ink": "Preto",
+  "Close slide list": "Fechar lista de slides",
 }

@@ -1079,6 +1079,71 @@ html[data-darislides-mode='view'] .bento-present-overlay .reveal .slide-number {
   .bento-pen-bar button svg { width: 17px; height: 17px; }
   .bento-pen-sep { margin: 0 2px; }
 }
+/* 확대: 브라우저 화면 확대 대신 장만 확대한다. 확대 중 한 손가락은 화면 이동 */
+.bento-present-overlay { touch-action: pan-x pan-y; }
+.bento-present-overlay.zoomed { touch-action: none; }
+.bento-present-overlay .reveal { transform-origin: 0 0; }
+.bento-present-overlay .reveal .slide-number { cursor: pointer; }
+/* 장 목록(쪽수를 누르거나 G) */
+.bento-present-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 63;
+  padding: 56px 16px 24px;
+  background: rgb(10 14 22 / 0.97);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+.bento-present-grid[hidden] { display: none; }
+.bento-present-grid-list {
+  display: grid;
+  gap: 12px;
+  justify-content: center;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+.bento-present-thumb {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #000;
+  cursor: pointer;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+.bento-present-thumb:hover, .bento-present-thumb:focus-visible { outline-color: rgb(255 255 255 / 0.6); }
+.bento-present-thumb.current { outline: 3px solid #fff; }
+.bento-present-thumb-frame { overflow: hidden; pointer-events: none; }
+.bento-present-thumb-n {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  min-width: 22px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 600 12px/1.4 system-ui, sans-serif;
+  color: #fff;
+  background: rgb(20 30 45 / 0.88);
+}
+.bento-present-grid-close {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 1;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgb(40 48 62 / 0.92);
+  cursor: pointer;
+}
+.bento-present-grid-close svg { width: 22px; height: 22px; }
+.bento-present-grid-close:hover { background: rgb(64 74 90 / 0.95); }
 .bento-present-overlay.reduce-motion .bento-laser-trail { display: none; }
 .bento-present-overlay.reduce-motion .bento-laser-dot { transition: none; }
 /* Reduced motion (M / speaker toggle / OS prefers-reduced-motion): JS fx are

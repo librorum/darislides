@@ -35,6 +35,8 @@ export interface PresentSession {
   prev(): void
   /** Show or hide the audience blackout (audience copy side). */
   setBlack(on: boolean): void
+  /** 장 목록(썸네일 그리드)을 연다 — 다리챗 도구 모음의 쪽수 버튼 */
+  openGrid(): void
   /** Position the remote laser dot from the presenter (null = hide). */
   setRemoteLaser(p: string | null): void
 }
@@ -757,9 +759,12 @@ export function startPresentation(
     pen_path.setAttribute('d', strokePath(points))
   }
 
+  // 펜 도구 모음·장 목록·쪽수는 펜이 켜져 있어도 눌린다
+  const penIgnores = (target: EventTarget | null) =>
+    !!(target as HTMLElement).closest('.bento-pen-bar, .bento-present-grid, .slide-number')
   const onPenDown = (ev: PointerEvent) => {
     if (!pen_on || !deckReady || blacked || !ev.isPrimary) return
-    if ((ev.target as HTMLElement).closest('.bento-pen-bar')) return
+    if (penIgnores(ev.target)) return
     const surface = currentSurface()
     if (!surface) return
     const rect = surface.getBoundingClientRect()
@@ -815,7 +820,7 @@ export function startPresentation(
   overlay.addEventListener('pointercancel', onPenUp, true)
   // 펜을 켠 동안 장 위 클릭은 링크·장 이동으로 가지 않는다
   overlay.addEventListener('click', (ev) => {
-    if (!pen_on || (ev.target as HTMLElement).closest('.bento-pen-bar')) return
+    if (!pen_on || penIgnores(ev.target)) return
     ev.preventDefault()
     ev.stopPropagation()
   }, true)
@@ -966,7 +971,7 @@ export function startPresentation(
     plugins: [],
   })
 
-  const onResize = () => { resetLaserPointer(); deck.layout() }
+  const onResize = () => { resetLaserPointer(); resetZoom(); deck.layout() }
 
   // ——— speaker view (S) ———
   // Reveal's stock speaker window reloads the presentation URL in iframes —
@@ -1467,8 +1472,15 @@ export function startPresentation(
       if (deck.isOverview()) return // let Reveal close its overview first
       ev.preventDefault()
       ev.stopPropagation()
+      if (grid_open) return setGridOpen(false)
       if (pen_on) return setPenOn(false) // 펜을 먼저 끄고, 한 번 더 누르면 발표를 마친다
       exit()
+      return
+    }
+    if (ev.key === 'g' || ev.key === 'G') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      if (!ev.repeat) setGridOpen(!grid_open)
       return
     }
     if (ev.key === 'd' || ev.key === 'D') {
@@ -1528,15 +1540,165 @@ export function startPresentation(
 
   // ——— touch: swipe left/right to navigate; swiping past either end of
   // the deck drops back into the editor (phones have no Esc) ———
+  // ——— 장 목록: 쪽수를 누르거나 G. 썸네일을 누르면 그 장으로 간다 ———
+  let grid_open = false
+  let grid_width = 0
+  const grid = document.createElement('div')
+  grid.className = 'bento-present-grid'
+  grid.hidden = true
+  grid.setAttribute('role', 'dialog')
+  grid.setAttribute('aria-label', t('All slides (G)'))
+  grid.innerHTML =
+    `<button type="button" class="bento-present-grid-close" title="${t('Close slide list')}" aria-label="${t('Close slide list')}">${ICONS.close}</button>` +
+    `<div class="bento-present-grid-list"></div>`
+  const grid_list = grid.querySelector<HTMLElement>('.bento-present-grid-list')!
+  overlay.appendChild(grid)
+  const gridThumb = (idx: number, width: number) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'bento-present-thumb'
+    button.dataset.idx = String(idx)
+    const scale = width / doc.size.width
+    const frame = document.createElement('div')
+    frame.className = 'bento-present-thumb-frame'
+    frame.style.width = `${width}px`
+    frame.style.height = `${doc.size.height * scale}px`
+    const inner = document.createElement('div')
+    inner.style.cssText = `width:${doc.size.width}px;height:${doc.size.height}px;transform:scale(${scale});transform-origin:0 0`
+    inner.appendChild(renderSlide(doc.slides[idx], doc, { hidePlaceholders: true }))
+    frame.appendChild(inner)
+    const num = document.createElement('span')
+    num.className = 'bento-present-thumb-n'
+    num.textContent = String(visibleIndex(idx))
+    button.append(frame, num)
+    return button
+  }
+  /** 칸 너비가 바뀔 때만 다시 그린다. 두 칸 이상, 칸은 240px 안팎 */
+  const buildGrid = () => {
+    const gap = 12
+    const avail = grid_list.clientWidth
+    const cols = Math.max(2, Math.floor((avail + gap) / (240 + gap)))
+    const width = Math.floor((avail - (cols - 1) * gap) / cols)
+    if (width === grid_width) return
+    grid_width = width
+    grid_list.style.gridTemplateColumns = `repeat(${cols}, ${width}px)`
+    grid_list.replaceChildren(...railIndices.map((idx) => gridThumb(idx, width)))
+  }
+  const setGridOpen = (on: boolean) => {
+    if (on && !deckReady) return
+    grid_open = on
+    grid.hidden = !on
+    if (!on) return
+    buildGrid()
+    const cur = deck.getIndices().h
+    const anchor = isState(cur) ? anchorOf(cur) : cur
+    grid_list.querySelectorAll<HTMLElement>('.bento-present-thumb').forEach((thumb) => {
+      const current = Number(thumb.dataset.idx) === anchor
+      thumb.classList.toggle('current', current)
+      if (current) thumb.scrollIntoView({ block: 'center' })
+    })
+  }
+  grid.addEventListener('click', (ev) => {
+    const target = ev.target as HTMLElement
+    const thumb = target.closest<HTMLElement>('.bento-present-thumb')
+    if (thumb) deck.slide(Number(thumb.dataset.idx), 0)
+    if (thumb || target === grid || target.closest('.bento-present-grid-close')) setGridOpen(false)
+  })
+  revealEl.addEventListener('click', (ev) => {
+    if (!(ev.target as HTMLElement).closest('.slide-number')) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    setGridOpen(true)
+  })
+
+  // ——— 확대: 모바일은 두 손가락, 데스크톱은 Ctrl(맥 ⌘)+휠. 1배 아래로는 줄지 않는다 ———
+  // .reveal 을 통째로 옮기고 키운다. Reveal 의 배치는 offsetWidth 로 재므로 영향이 없고,
+  // 펜·레이저는 getBoundingClientRect 로 재므로 확대된 장에도 그대로 맞는다.
+  const zoom_max = 5
+  let zoom_scale = 1
+  let zoom_x = 0
+  let zoom_y = 0
+  const applyZoom = () => {
+    const w = overlay.clientWidth
+    const h = overlay.clientHeight
+    zoom_x = Math.min(0, Math.max(w - w * zoom_scale, zoom_x))
+    zoom_y = Math.min(0, Math.max(h - h * zoom_scale, zoom_y))
+    revealEl.style.transform = zoom_scale > 1 ? `translate(${zoom_x}px, ${zoom_y}px) scale(${zoom_scale})` : ''
+    overlay.classList.toggle('zoomed', zoom_scale > 1)
+  }
+  /** 화면의 (client_x, client_y) 를 붙잡은 채 배율을 바꾼다 */
+  const zoomAt = (scale: number, client_x: number, client_y: number) => {
+    const host = overlay.getBoundingClientRect()
+    const px = client_x - host.left
+    const py = client_y - host.top
+    const next = Math.min(zoom_max, Math.max(1, scale))
+    zoom_x = px - (px - zoom_x) * next / zoom_scale
+    zoom_y = py - (py - zoom_y) * next / zoom_scale
+    zoom_scale = next
+    applyZoom()
+  }
+  const panZoom = (dx: number, dy: number) => {
+    zoom_x += dx
+    zoom_y += dy
+    applyZoom()
+  }
+  function resetZoom() {
+    zoom_scale = 1
+    zoom_x = 0
+    zoom_y = 0
+    applyZoom()
+  }
+  // iOS 사파리의 화면 전체 확대 손짓을 막는다(장만 확대)
+  overlay.addEventListener('gesturestart', (ev) => ev.preventDefault())
+
   let touchX = 0
   let touchY = 0
+  // 이번 손짓이 확대·이동이었으면 손을 떼도 장을 넘기지 않는다
+  let touch_zoomed = false
+  let pinch: { dist: number, cx: number, cy: number } | null = null
+  let pan_point: { x: number, y: number } | null = null
+  const pinchOf = (touches: TouchList) => ({
+    dist: Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY),
+    cx: (touches[0].clientX + touches[1].clientX) / 2,
+    cy: (touches[0].clientY + touches[1].clientY) / 2,
+  })
   overlay.addEventListener('touchstart', (ev) => {
-    touchX = ev.touches[0].clientX
-    touchY = ev.touches[0].clientY
+    if (ev.touches.length === 1) {
+      touchX = ev.touches[0].clientX
+      touchY = ev.touches[0].clientY
+      touch_zoomed = zoom_scale > 1
+      pan_point = { x: touchX, y: touchY }
+      return
+    }
+    if (ev.touches.length !== 2) return
+    // 펜으로 긋던 중 두 번째 손가락이 닿으면 그 획은 버리고 확대로 바꾼다
+    pen_path?.remove()
+    pen_path = null
+    touch_zoomed = true
+    pinch = pinchOf(ev.touches)
+  }, { passive: true })
+  overlay.addEventListener('touchmove', (ev) => {
+    if (ev.touches.length === 2 && pinch) {
+      ev.preventDefault()
+      const next = pinchOf(ev.touches)
+      zoomAt(zoom_scale * next.dist / pinch.dist, next.cx, next.cy)
+      panZoom(next.cx - pinch.cx, next.cy - pinch.cy)
+      pinch = next
+      return
+    }
+    if (ev.touches.length !== 1 || zoom_scale <= 1 || pen_on || !pan_point || grid_open) return
+    ev.preventDefault()
+    const touch = ev.touches[0]
+    panZoom(touch.clientX - pan_point.x, touch.clientY - pan_point.y)
+    pan_point = { x: touch.clientX, y: touch.clientY }
+  }, { passive: false })
+  overlay.addEventListener('touchend', (ev) => {
+    if (ev.touches.length < 2) pinch = null
+    if (ev.touches.length === 1) pan_point = { x: ev.touches[0].clientX, y: ev.touches[0].clientY }
   }, { passive: true })
   overlay.addEventListener('touchend', (ev) => {
     const t0 = ev.changedTouches[0]
-    if (!t0 || pen_on) return // 펜으로 긋는 손짓은 장 넘김이 아니다
+    if (!t0 || pen_on || touch_zoomed || grid_open || ev.touches.length) return // 펜·확대 손짓은 장 넘김이 아니다
     const dx = t0.clientX - touchX
     const dy = t0.clientY - touchY
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.2) return // a tap or a scroll
@@ -1551,7 +1713,7 @@ export function startPresentation(
 
   // ——— wheel: one notch or trackpad swipe walks one slide, the same
   // threshold + cooldown as the editor canvas. A text box that can still
-  // scroll that way keeps the wheel; ctrl/pinch stays the browser's zoom. ———
+  // scroll that way keeps the wheel; ctrl/pinch zooms the slide (above). ———
   let wheelAccum = 0
   let wheelCooldown = 0
   const canScroll = (target: EventTarget | null, dy: number) => {
@@ -1562,7 +1724,20 @@ export function startPresentation(
     return false
   }
   overlay.addEventListener('wheel', (ev) => {
-    if (ev.ctrlKey || deck.isOverview() || canScroll(ev.target, ev.deltaY)) return
+    if (grid_open) return
+    if (ev.ctrlKey || ev.metaKey) {
+      // 트랙패드 핀치도 ctrlKey 휠로 온다. 마우스 한 칸(100)은 50 으로 잘라 한 번에 약 1.35배
+      ev.preventDefault()
+      const dy = Math.max(-50, Math.min(50, ev.deltaMode ? ev.deltaY * 33 : ev.deltaY))
+      zoomAt(zoom_scale * Math.exp(-dy * 0.006), ev.clientX, ev.clientY)
+      return
+    }
+    if (zoom_scale > 1) {
+      ev.preventDefault()
+      panZoom(-ev.deltaX, -ev.deltaY)
+      return
+    }
+    if (deck.isOverview() || canScroll(ev.target, ev.deltaY)) return
     ev.preventDefault()
     const now = performance.now()
     if (now < wheelCooldown) return
@@ -1578,6 +1753,7 @@ export function startPresentation(
     const from = event.previousSlide as HTMLElement | undefined
     const to = event.currentSlide as HTMLElement
     if (!to) return
+    resetZoom() // 확대는 그 장에서만
     const fromIdx = from ? [...slidesEl.children].indexOf(from) : -1
     const toIdx = [...slidesEl.children].indexOf(to)
     opts.onSlide?.(visibleIndex(toIdx), visibleTotal, toIdx)
@@ -1820,7 +1996,7 @@ export function startPresentation(
     }
   })
 
-  return { exit, goTo, next: goNext, prev: goPrev, setBlack, setRemoteLaser }
+  return { exit, goTo, next: goNext, prev: goPrev, setBlack, setRemoteLaser, openGrid: () => setGridOpen(true) }
 }
 
 // --- media playback -----------------------------------------------------------

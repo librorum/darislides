@@ -959,4 +959,5 @@ export const zhHans: Catalog = {
   "Blue ink": "蓝色",
   "White ink": "白色",
   "Black ink": "黑色",
+  "Close slide list": "关闭幻灯片列表",
 }

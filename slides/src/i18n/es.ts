@@ -959,4 +959,5 @@ export const es: Catalog = {
   "Blue ink": "Azul",
   "White ink": "Blanco",
   "Black ink": "Negro",
+  "Close slide list": "Cerrar lista de diapositivas",
 }

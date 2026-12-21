@@ -959,4 +959,5 @@ export const strings: Catalog = {
   "Blue ink": "파랑",
   "White ink": "흰색",
   "Black ink": "검정",
+  "Close slide list": "장 목록 닫기",
 }

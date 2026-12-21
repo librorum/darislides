@@ -959,4 +959,5 @@ export const ja: Catalog = {
   "Blue ink": "青",
   "White ink": "白",
   "Black ink": "黒",
+  "Close slide list": "スライド一覧を閉じる",
 }

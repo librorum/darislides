@@ -64,6 +64,10 @@ export function playerMode(doc: BentoDoc, editable = false) {
     const { type } = event.data
     if (type === 'pick_mode') return setPick(event.data.on === true)
     if (type === 'thumbnail') return void sendThumbnail(doc, event.data.request_id, sendHost)
+    if (type === 'grid') {
+      if (!show) start()
+      return show!.openGrid()
+    }
     if (type !== 'next' && type !== 'prev' && type !== 'goto') return
     if (type === 'goto') {
       const index = doc.slides.findIndex((slide) => slide.id === event.data.slide_id)
