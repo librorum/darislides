@@ -613,7 +613,7 @@ export function startPresentation(
   }
   const toggleLaser = () => setLaserEnabled(!laserEnabled)
 
-  // ——— 펜(발표 중 그리기) — 장마다 따로 남고 발표를 마치면 사라진다. 문서에는 쓰지 않는다 ———
+  // ——— 펜(발표 중 그리기) — 마지막 획 뒤 5초가 지나면 저절로 사라진다. 문서에는 쓰지 않는다 ———
   // 잉크는 각 장의 .bento-slide 안 svg(viewBox = 슬라이드 크기)에 그려 Reveal 배율·전환을 그대로 따른다.
   type PenTool = 'pen' | 'highlighter' | 'chalk' | 'eraser'
   type DrawTool = Exclude<PenTool, 'eraser'>
@@ -635,6 +635,10 @@ export function startPresentation(
   let draw_tool: DrawTool = 'pen'
   let pen_path: SVGPathElement | null = null
   let pen_erasing = false
+  // 마지막 획을 마친 뒤 이만큼 지나면 그 장의 잉크가 한꺼번에 흐려져 사라진다
+  const ink_hold_ms = 5000
+  const ink_fade_ms = 1000
+  const ink_timers = new WeakMap<SVGSVGElement, number>()
 
   const pen_bar = document.createElement('div')
   pen_bar.className = 'bento-pen-bar'
@@ -777,8 +781,18 @@ export function startPresentation(
     if (pen_tool === 'chalk') path.setAttribute('filter', 'url(#bento-ink-chalk)')
     stroke_points.set(path, [x, y])
     path.setAttribute('d', strokePath([x, y]))
-    inkOf(surface).appendChild(path)
+    const ink = inkOf(surface)
+    clearTimeout(ink_timers.get(ink))
+    ink.appendChild(path)
     pen_path = path
+  }
+  const fadeInkLater = (ink: SVGSVGElement) => {
+    clearTimeout(ink_timers.get(ink))
+    ink_timers.set(ink, window.setTimeout(() => {
+      const paths = Array.from(ink.querySelectorAll('path'))
+      for (const path of paths) path.classList.add('bento-ink-fading')
+      window.setTimeout(() => { for (const path of paths) path.remove() }, ink_fade_ms)
+    }, ink_hold_ms))
   }
   const onPenMove = (ev: PointerEvent) => {
     if (!pen_path && !pen_erasing) return
@@ -790,6 +804,8 @@ export function startPresentation(
     eraseAt(surface, x, y)
   }
   const onPenUp = () => {
+    const ink = pen_path?.parentNode
+    if (ink instanceof SVGSVGElement) fadeInkLater(ink)
     pen_path = null
     pen_erasing = false
   }

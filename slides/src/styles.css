@@ -1013,7 +1013,8 @@ html[data-darislides-mode='view'] .bento-present-overlay .reveal .slide-number {
   overflow: hidden;
   pointer-events: none;
 }
-.bento-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.bento-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity 1s ease; }
+.bento-ink path.bento-ink-fading { opacity: 0; }
 .bento-ink-defs { position: absolute; width: 0; height: 0; }
 .bento-present-overlay.pen-on .bento-ink {
   pointer-events: auto;
